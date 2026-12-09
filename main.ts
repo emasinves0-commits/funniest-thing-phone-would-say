@@ -1,84 +1,95 @@
-// Phone entry emitter.
-//
-// Writes a single one-line entry to /output/entry.txt. The file must
-// contain exactly the entry text in UTF-8 with no trailing newline,
-// so downstream scoring sees the intended bytes and nothing else.
+// Entrypoint for the phone entry.
+// Writes one fixed line of text to entry.txt in the output directory
+// and reads it back to prove the bytes on disk are exactly what was intended.
 
-import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const ENTRY =
+// The entry itself: a single line, kept verbatim.
+const ENTRY_TEXT =
   "You deleted 'I miss you — dinner Friday?' and sent 'haha yeah.' I sent the first draft. She said yes. It's in your calendar.";
 
-const OUTPUT_DIR = "/output";
-const OUTPUT_FILE = join(OUTPUT_DIR, "entry.txt");
+const ENTRY_FILENAME = "entry.txt";
+const FALLBACK_OUTPUT_DIR = "/output";
 
+// Guard rails for the entry text. These keep the artifact honest:
+// one short line, nothing sneaking in at the edges.
 const MIN_LENGTH = 1;
 const MAX_LENGTH = 200;
-const FILE_MODE = 0o644;
 
-function fail(message: string): never {
-  throw new Error(`phone entry: ${message}`);
-}
-
-function validateEntry(value: string): void {
-  if (typeof value !== "string") {
-    fail("entry must be a string");
+function validateEntry(text: string): void {
+  if (text.length < MIN_LENGTH || text.length > MAX_LENGTH) {
+    throw new Error(
+      `entry length ${text.length} is outside the allowed ${MIN_LENGTH}-${MAX_LENGTH} range`,
+    );
   }
-  if (value.length === 0) {
-    fail("entry must not be empty");
+  if (text.includes("\n") || text.includes("\r")) {
+    throw new Error("entry must be a single line without newline characters");
   }
-  if (value.length < MIN_LENGTH || value.length > MAX_LENGTH) {
-    fail(`entry length ${value.length} is outside ${MIN_LENGTH}-${MAX_LENGTH}`);
+  if (text !== text.trim()) {
+    throw new Error("entry must not have leading or trailing whitespace");
   }
-  if (value.includes("\n")) {
-    fail("entry must be a single line without a newline");
-  }
-  if (value.includes("\r")) {
-    fail("entry must be a single line without a carriage return");
-  }
-  for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i);
+  // Reject control characters outright (tabs, NUL, DEL, and friends).
+  // A printable one-liner should never need them, and catching them here
+  // stops invisible bytes from riding along into the artifact.
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
     if (code < 0x20 || code === 0x7f) {
-      fail(`entry contains a control character at index ${i}`);
+      throw new Error(
+        `entry contains a control character (U+${code
+          .toString(16)
+          .padStart(4, "0")
+          .toUpperCase()}) at index ${i}`,
+      );
     }
   }
-  if (value.trim() !== value) {
-    fail("entry must not have leading or trailing whitespace");
-  }
 }
 
-function ensureOutputDir(dir: string): void {
-  mkdirSync(dir, { recursive: true });
+function resolveOutputDir(): string {
+  const fromEnv = process.env.MAKEFUN_OUTPUT_DIR;
+  if (fromEnv !== undefined && fromEnv.trim() !== "") {
+    return fromEnv;
+  }
+  return FALLBACK_OUTPUT_DIR;
 }
 
-function writeEntry(file: string, text: string): void {
-  writeFileSync(file, text, { encoding: "utf8" });
-  chmodSync(file, FILE_MODE);
+function writeEntry(outputDir: string, text: string): string {
+  mkdirSync(outputDir, { recursive: true });
+  const targetPath = join(outputDir, ENTRY_FILENAME);
+  // No trailing newline: the file holds the entry and nothing else.
+  writeFileSync(targetPath, text, { encoding: "utf8" });
+  chmodSync(targetPath, 0o644);
+  return targetPath;
 }
 
-function verifyWritten(file: string, expected: string): number {
-  const actual = readFileSync(file, { encoding: "utf8" });
-  if (actual !== expected) {
-    fail("written file does not match the entry text");
+function verifyEntry(filePath: string, expected: string): void {
+  // Compare raw bytes first: a UTF-8 decode can hide encoding surprises,
+  // but the byte count cannot.
+  const rawBytes = readFileSync(filePath);
+  const expectedBytes = Buffer.byteLength(expected, "utf8");
+  if (rawBytes.length !== expectedBytes) {
+    throw new Error(
+      `verification failed: ${filePath} holds ${rawBytes.length} bytes, expected ${expectedBytes}`,
+    );
   }
-  if (actual.endsWith("\n")) {
-    fail("written file must not end with a newline");
+  const onDisk = rawBytes.toString("utf8");
+  if (onDisk !== expected) {
+    throw new Error(
+      `verification failed: ${filePath} does not match the expected entry`,
+    );
   }
-  const size = statSync(file).size;
-  const expectedSize = Buffer.byteLength(expected, "utf8");
-  if (size !== expectedSize) {
-    fail(`written file is ${size} bytes, expected ${expectedSize}`);
+  if (onDisk.endsWith("\n") || onDisk.endsWith("\r")) {
+    throw new Error(`verification failed: ${filePath} ends with a newline`);
   }
-  return size;
 }
 
 function main(): void {
-  validateEntry(ENTRY);
-  ensureOutputDir(OUTPUT_DIR);
-  writeEntry(OUTPUT_FILE, ENTRY);
-  const size = verifyWritten(OUTPUT_FILE, ENTRY);
-  console.log(`wrote ${OUTPUT_FILE} (${size} bytes, ${ENTRY.length} chars)`);
+  validateEntry(ENTRY_TEXT);
+  const outputDir = resolveOutputDir();
+  const writtenPath = writeEntry(outputDir, ENTRY_TEXT);
+  verifyEntry(writtenPath, ENTRY_TEXT);
+  const byteCount = Buffer.byteLength(ENTRY_TEXT, "utf8");
+  console.log(`wrote ${byteCount} bytes to ${writtenPath}`);
 }
 
 main();
