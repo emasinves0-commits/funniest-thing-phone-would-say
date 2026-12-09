@@ -8,7 +8,7 @@ import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from "nod
 import { join } from "node:path";
 
 const ENTRY =
-  "I watched you type 'I miss you,' delete it, and send 'haha yeah.' Cowardice has a typing indicator.";
+  "You deleted 'I miss you — dinner Friday?' and sent 'haha yeah.' I sent the first draft. She said yes. It's in your calendar.";
 
 const OUTPUT_DIR = "/output";
 const OUTPUT_FILE = join(OUTPUT_DIR, "entry.txt");
