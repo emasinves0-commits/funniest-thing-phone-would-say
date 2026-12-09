@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 const entry =
-  "You deleted her number in March. She's still your lock screen. I see her face all day — one of us has moved on.";
+  "I watched you type 'I miss you,' delete it, and send 'haha yeah.' Cowardice has a typing indicator.";
 
 const outPath = "/output/entry.txt";
 mkdirSync(dirname(outPath), { recursive: true });
